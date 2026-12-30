@@ -67,7 +67,7 @@ impl Wardrobe {
     pub fn parse(r: &mut Reader) -> WireResult<Self> {
         let state = r.int()?;
         let count = r.int()?.max(0) as usize;
-        let mut outfits = Vec::with_capacity(count);
+        let mut outfits = Vec::with_capacity(count.min(r.remaining() / 8));
         for _ in 0..count {
             outfits.push(OutfitData { slot: r.int()?, figure: r.string()?, gender: r.string()? });
         }
@@ -83,7 +83,7 @@ pub struct HotLook {
 
 pub fn parse_hot_looks(r: &mut Reader) -> WireResult<Vec<HotLook>> {
     let count = r.int()?.max(0) as usize;
-    let mut looks = Vec::with_capacity(count);
+    let mut looks = Vec::with_capacity(count.min(r.remaining() / 4));
     for _ in 0..count {
         looks.push(HotLook { gender: r.string()?, figure: r.string()? });
     }
@@ -111,12 +111,12 @@ pub struct FigureSetIds {
 impl FigureSetIds {
     pub fn parse(r: &mut Reader) -> WireResult<Self> {
         let count = r.int()?.max(0) as usize;
-        let mut set_ids = Vec::with_capacity(count);
+        let mut set_ids = Vec::with_capacity(count.min(r.remaining() / 4));
         for _ in 0..count {
             set_ids.push(r.int()?);
         }
         let count = r.int()?.max(0) as usize;
-        let mut bound_furniture = Vec::with_capacity(count);
+        let mut bound_furniture = Vec::with_capacity(count.min(r.remaining() / 2));
         for _ in 0..count {
             bound_furniture.push(r.string()?);
         }
@@ -135,7 +135,7 @@ pub struct NftWardrobeItem {
 
 pub fn parse_nft_wardrobe(r: &mut Reader) -> WireResult<Vec<NftWardrobeItem>> {
     let count = r.int()?.max(0) as usize;
-    let mut items = Vec::with_capacity(count);
+    let mut items = Vec::with_capacity(count.min(r.remaining() / 10));
     for _ in 0..count {
         items.push(NftWardrobeItem {
             id: r.string()?,
