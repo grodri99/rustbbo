@@ -25,11 +25,11 @@ impl CfhCategory {
 
 pub fn parse_cfh_topics(r: &mut Reader) -> WireResult<Vec<CfhCategory>> {
     let count = r.int()?.max(0);
-    let mut categories = Vec::with_capacity(count as usize);
+    let mut categories = Vec::with_capacity((count as usize).min(r.remaining() / 6));
     for _ in 0..count {
         let name = r.string()?;
         let topic_count = r.int()?.max(0);
-        let mut topics = Vec::with_capacity(topic_count as usize);
+        let mut topics = Vec::with_capacity((topic_count as usize).min(r.remaining() / 8));
         for _ in 0..topic_count {
             topics.push(CfhTopic { name: r.string()?, id: r.int()?, consequence: r.string()? });
         }
@@ -70,7 +70,7 @@ impl CallForHelp {
     pub fn parse(r: &mut Reader) -> WireResult<Self> {
         let (message, topic_id, reported_user_id, room_id) = (r.string()?, r.int()?, r.int()?, r.int()?);
         let count = r.int()?.max(0);
-        let mut chats = Vec::with_capacity(count as usize);
+        let mut chats = Vec::with_capacity((count as usize).min(r.remaining() / 6));
         for _ in 0..count {
             chats.push(ReportedChat { user_id: r.int()?, text: r.string()? });
         }

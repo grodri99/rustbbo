@@ -422,7 +422,7 @@ impl SlideObjectBundle {
             Ok(Slide { id, source: (x, y, float(&r.str()?)), target: (target_x, target_y, float(&r.str()?)) })
         };
         let count = r.int()?.max(0);
-        let mut objects = Vec::with_capacity(count as usize);
+        let mut objects = Vec::with_capacity((count as usize).min(r.remaining() / 8));
         for _ in 0..count {
             let id = r.int()?;
             objects.push(slide(r, id)?);

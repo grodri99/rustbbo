@@ -24,7 +24,8 @@ pub fn hex_decode(s: &str) -> Result<Vec<u8>, CryptoError> {
     } else {
         s
     };
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(|_| CryptoError::Hex)).collect()
+    let byte = |i: usize| s.get(i..i + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok()).ok_or(CryptoError::Hex);
+    (0..s.len()).step_by(2).map(byte).collect()
 }
 
 pub fn hex_encode(bytes: &[u8]) -> String {
@@ -208,6 +209,13 @@ mod tests {
     #[test]
     fn hex_odd_length() {
         assert_eq!(hex_decode("abc").unwrap(), vec![0x0a, 0xbc]);
+    }
+
+    #[test]
+    fn hex_of_other_letters_is_refused() {
+        for text in ["zz", "a\u{E9}a", "\u{20AC}a", "\u{1F642}"] {
+            assert!(matches!(hex_decode(text), Err(CryptoError::Hex)), "{text}");
+        }
     }
 
     #[test]

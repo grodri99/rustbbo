@@ -206,6 +206,26 @@ mod tests {
     }
 
     #[test]
+    fn a_count_larger_than_its_message_is_refused() {
+        type Parse = fn(&mut Reader) -> bool;
+        let most = i32::MAX;
+        let refused: [(&str, Parse, Vec<u8>); 9] = [
+            ("wardrobe", |r| Wardrobe::parse(r).is_err(), body(|w| _ = w.int(1).int(most))),
+            ("hot looks", |r| parse_hot_looks(r).is_err(), body(|w| _ = w.int(most))),
+            ("figure sets", |r| FigureSetIds::parse(r).is_err(), body(|w| _ = w.int(most))),
+            ("bound furniture", |r| FigureSetIds::parse(r).is_err(), body(|w| _ = w.int(0).int(most))),
+            ("nft wardrobe", |r| parse_nft_wardrobe(r).is_err(), body(|w| _ = w.int(most))),
+            ("help categories", |r| parse_cfh_topics(r).is_err(), body(|w| _ = w.int(most))),
+            ("help topics", |r| parse_cfh_topics(r).is_err(), body(|w| _ = w.int(1).str("a").int(most))),
+            ("reported chats", |r| CallForHelp::parse(r).is_err(), body(|w| _ = w.str("a").int(1).int(2).int(3).int(most))),
+            ("slides", |r| SlideObjectBundle::parse(r).is_err(), body(|w| _ = w.int(1).int(1).int(2).int(1).int(most))),
+        ];
+        for (name, is_refused, bytes) in refused {
+            assert!(is_refused(&mut Reader::new(&bytes)), "{name}");
+        }
+    }
+
+    #[test]
     fn stuff_values_keep_their_typed_payload() {
         let ints = body(|w| {
             w.int(5).int(3).int(1).int(140).int(200);
