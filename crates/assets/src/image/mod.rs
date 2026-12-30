@@ -14,6 +14,8 @@ pub enum ImageError {
     EmptyGif,
     #[error("unsupported png layout")]
     Layout,
+    #[error("{width}x{height} pixels are too many")]
+    TooLarge { width: u32, height: u32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +42,12 @@ pub fn average_color(image: &Rgba) -> u32 {
 }
 
 const GIF_SIGNATURE: &[u8] = b"GIF8";
+const MOST_PIXELS: usize = 8192 * 8192;
+
+fn rgba_size(width: u32, height: u32) -> Result<usize, ImageError> {
+    let pixels = (width as usize).checked_mul(height as usize).filter(|&pixels| pixels <= MOST_PIXELS);
+    pixels.map(|pixels| pixels * 4).ok_or(ImageError::TooLarge { width, height })
+}
 
 pub fn half_nearest(src: &Rgba) -> Rgba {
     let (width, height) = (src.width / 2, src.height / 2);
@@ -106,8 +114,9 @@ fn decode_gif_premultiplied(bytes: &[u8]) -> Result<Rgba, ImageError> {
     options.set_color_output(gif::ColorOutput::RGBA);
     let mut decoder = options.read_info(std::io::Cursor::new(bytes))?;
     let (width, height) = (decoder.width() as u32, decoder.height() as u32);
+    let size = rgba_size(width, height)?;
     let frame = decoder.read_next_frame()?.ok_or(ImageError::EmptyGif)?;
-    let mut pixels = vec![0; width as usize * height as usize * 4];
+    let mut pixels = vec![0; size];
     let (left, top, w) = (frame.left as usize, frame.top as usize, frame.width as usize);
     for (row, line) in frame.buffer.chunks_exact(w * 4).enumerate() {
         let y = top + row;
@@ -116,7 +125,8 @@ fn decode_gif_premultiplied(bytes: &[u8]) -> Result<Rgba, ImageError> {
         }
         let start = (y * width as usize + left) * 4;
         let end = (start + line.len()).min((y + 1) * width as usize * 4);
-        pixels[start..end].copy_from_slice(&line[..end - start]);
+        let Some(shown) = pixels.get_mut(start..end) else { break };
+        shown.copy_from_slice(&line[..shown.len()]);
     }
     let mut out = Rgba { width, height, pixels };
     premultiply(&mut out.pixels);
@@ -133,6 +143,7 @@ pub fn decode_png(bytes: &[u8]) -> Result<Rgba, ImageError> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info()?;
+    rgba_size(reader.info().width, reader.info().height)?;
     let mut buf = vec![0; reader.output_buffer_size().ok_or(ImageError::Layout)?];
     let info = reader.next_frame(&mut buf)?;
     buf.truncate(info.buffer_size());
@@ -198,5 +209,45 @@ mod tests {
         let half = half_nearest(&Rgba { width: 5, height: 3, pixels });
         assert_eq!((half.width, half.height), (2, 1));
         assert_eq!(half.pixels.chunks(4).map(|p| p[0]).collect::<Vec<_>>(), vec![6, 8]);
+    }
+
+    fn gif_with_frame(canvas: (u16, u16), corner: (u16, u16)) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut encoder = gif::Encoder::new(&mut bytes, canvas.0, canvas.1, &[0, 0, 0, 255, 0, 0]).unwrap();
+        let frame = gif::Frame { left: corner.0, top: corner.1, width: 2, height: 2, buffer: vec![1; 4].into(), ..Default::default() };
+        encoder.write_frame(&frame).unwrap();
+        drop(encoder);
+        bytes
+    }
+
+    fn png_of_size(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut writer = png::Encoder::new(&mut bytes, width, height).write_header().unwrap();
+        writer.write_chunk(png::chunk::IDAT, &[]).unwrap();
+        drop(writer);
+        bytes
+    }
+
+    #[test]
+    fn a_gif_frame_outside_its_canvas_is_not_drawn() {
+        let drawn = |corner| {
+            let image = decode_premultiplied(&gif_with_frame((4, 4), corner)).unwrap();
+            assert_eq!((image.width, image.height, image.pixels.len()), (4, 4, 4 * 4 * 4));
+            image.pixels.as_chunks::<4>().0.iter().enumerate().filter(|(_, pixel)| pixel[3] > 0).map(|(at, _)| at).collect::<Vec<_>>()
+        };
+        assert_eq!(drawn((1, 1)), [5, 6, 9, 10]);
+        assert_eq!(drawn((3, 3)), [15]);
+        for outside in [(4, 0), (10, 0), (10, 3), (0, 4), (u16::MAX, u16::MAX)] {
+            assert!(drawn(outside).is_empty(), "{outside:?}");
+        }
+    }
+
+    #[test]
+    fn a_picture_that_says_it_is_huge_is_refused() {
+        let side = u32::from(u16::MAX);
+        for bytes in [gif_with_frame((u16::MAX, u16::MAX), (0, 0)), png_of_size(side, side)] {
+            let refused = decode_premultiplied(&bytes).unwrap_err();
+            assert!(matches!(refused, ImageError::TooLarge { width, height } if (width, height) == (side, side)), "{refused}");
+        }
     }
 }
