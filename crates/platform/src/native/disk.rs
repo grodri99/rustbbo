@@ -29,7 +29,7 @@ pub enum Change {
 impl Change {
     fn make(self, path: &Path) -> io::Result<()> {
         match self {
-            Self::Replace(text) => std::fs::write(path, text),
+            Self::Replace(text) => super::files::replace(path, text.as_bytes()),
             Self::Append { line, limit } if !is_over(path, limit) => {
                 writeln!(std::fs::OpenOptions::new().create(true).append(true).open(path)?, "{line}")
             }
@@ -100,6 +100,20 @@ mod tests {
         later(path.clone(), Change::DeleteOver(4));
         settle();
         assert_eq!(read(), None);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn a_saved_file_is_never_half_written() {
+        let folder = std::env::temp_dir().join(format!("disk-whole-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a temporary folder");
+        let (path, before) = (folder.join("options"), folder.join("before"));
+        std::fs::write(&path, "volume=40").expect("the options of before");
+        std::fs::hard_link(&path, &before).expect("another name for the same file");
+        later(path.clone(), Change::Replace("volume=70".into()));
+        settle();
+        assert_eq!(std::fs::read_to_string(&path).ok().as_deref(), Some("volume=70"));
+        assert_eq!(std::fs::read_to_string(&before).ok().as_deref(), Some("volume=40"), "the old file is not written over");
         let _ = std::fs::remove_dir_all(folder);
     }
 }
