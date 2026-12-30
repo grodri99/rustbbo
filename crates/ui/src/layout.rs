@@ -105,8 +105,7 @@ fn percent_decode(s: &str) -> String {
             continue;
         }
         if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+            && let Some(v) = s.get(i + 1..i + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok())
         {
             out.push(v);
             i += 3;
@@ -515,6 +514,13 @@ mod tests {
     fn captions_decode_byte_and_unicode_escapes() {
         assert_eq!(percent_decode("%u203A a%20b%C3%A1 5%"), "\u{203A} a b\u{E1} 5%");
         assert_eq!(percent_decode("%uZZZZ"), "%uZZZZ");
+    }
+
+    #[test]
+    fn a_percentage_before_a_letter_that_is_not_ascii_stays_as_written() {
+        for text in ["50% \u{FA}nicos", "100%F\u{E1}cil", "100 % \u{E0} gagner", "100%\u{1F642}", "5%\u{E9}", "5%a"] {
+            assert_eq!(localize(text, |_| None), text);
+        }
     }
 
     #[test]
